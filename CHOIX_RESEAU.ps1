@@ -25,7 +25,7 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 
 # Version de l'application (versionnage sémantique, voir CHANGELOG.md) : doit être celle de NetIfaceSwitch.Core.ps1.
 # Copier un fichier sans l'autre casserait des fonctions en silence : on refuse de démarrer.
-$appVersion = '1.5.0'
+$appVersion = '1.5.1'
 $coreVersion = $script:NisVersion
 if ($coreVersion -ne $appVersion) {
     $found = $coreVersion
@@ -33,7 +33,7 @@ if ($coreVersion -ne $appVersion) {
     [Windows.Forms.MessageBox]::Show("Les fichiers ne sont pas de la même version :`n`n- CHOIX_RESEAU.ps1 : $appVersion`n- NetIfaceSwitch.Core.ps1 : $found`n  ($corePath)`n`nCopiez ensemble CHOIX_RESEAU.ps1, NetIfaceSwitch.Core.ps1 et RESET_RESEAU.ps1 de la même version.", "Fichiers de versions différentes", [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Error) | Out-Null
     Exit 1
 }
-# Affichage : date puis version (« 29/11/2026 · v1.5.0 »)
+# Affichage : date puis version (« 29/11/2026 · v1.5.1 »)
 $versionText = "v$appVersion"
 try { $versionText = ([datetime]::ParseExact($script:NisReleaseDate, 'yyyy-MM-dd', $null)).ToString('dd/MM/yyyy') + " · " + $versionText } catch { }
 
@@ -264,7 +264,7 @@ $lblVersion.Text = $versionText
 $lblVersion.Location = New-Object Drawing.Point(770, 10)
 $lblVersion.Size = New-Object Drawing.Size(215, 18)
 $lblVersion.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
-$lblVersion.ForeColor = [System.Drawing.Color]::Gray
+$lblVersion.ForeColor = [System.Drawing.Color]::Black
 $lblVersion.Font = New-Object Drawing.Font("Segoe UI", 8)
 $lblVersion.AccessibleName = "Version de l'application"
 $form.Controls.Add($lblVersion)
