@@ -7,6 +7,10 @@ Versionnage semantique (MAJEUR.MINEUR.CORRECTIF) :
 
 La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre (date puis version).
 
+## 1.5.0 - 2026-11-29
+- Vue Simple : la colonne Type est remplacee par une icone (Wi-Fi, cable, autre) a gauche du nom ; la colonne s'appelle desormais « Connexion et raccordement ». Le type reste indique dans l'infobulle.
+- Liste dessinee par l'application : couleurs de fond sans marge blanche, ligne selectionnee encadree en bleu (ses couleurs de statut restent visibles).
+
 ## 1.4.1 - 2026-11-29
 - Affichage de la version : la date est placee avant la version (*29/11/2026 · v1.4.1*).
 

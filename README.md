@@ -39,7 +39,7 @@ Gardez ces fichiers dans le **meme dossier**, et copiez-les **toujours ensemble*
 
 La vue Simple ne montre aucun reglage technique : juste vos connexions, dans l'ordre ou Windows doit les utiliser.
 
-1. Lancer l'application : la liste affiche vos connexions (nom, type Wi-Fi / Cable (Ethernet) / Autre) et deux colonnes d'etat :
+1. Lancer l'application : la liste affiche vos connexions (colonne **Connexion et raccordement** : nom, precede d'une icone Wi-Fi, cable ou autre) et deux colonnes d'etat :
 
    | Carte reseau | Signification | | Statut (si la carte est connectee) | Signification | |
    |--------------|---------------|-|------------------------------------|---------------|-|
@@ -129,7 +129,7 @@ Desactiver l'IPv6 peut aider a forcer la priorite car Windows utilise parfois l'
 ---
 
 ## Version
-La date et la version sont affichees discretement en haut a droite de la fenetre (ex. *29/11/2026 · v1.4.1*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
+La date et la version sont affichees discretement en haut a droite de la fenetre (ex. *29/11/2026 · v1.5.0*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
 
 ---
 

@@ -25,7 +25,7 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 
 # Version de l'application (versionnage sémantique, voir CHANGELOG.md) : doit être celle de NetIfaceSwitch.Core.ps1.
 # Copier un fichier sans l'autre casserait des fonctions en silence : on refuse de démarrer.
-$appVersion = '1.4.1'
+$appVersion = '1.5.0'
 $coreVersion = $script:NisVersion
 if ($coreVersion -ne $appVersion) {
     $found = $coreVersion
@@ -33,7 +33,7 @@ if ($coreVersion -ne $appVersion) {
     [Windows.Forms.MessageBox]::Show("Les fichiers ne sont pas de la même version :`n`n- CHOIX_RESEAU.ps1 : $appVersion`n- NetIfaceSwitch.Core.ps1 : $found`n  ($corePath)`n`nCopiez ensemble CHOIX_RESEAU.ps1, NetIfaceSwitch.Core.ps1 et RESET_RESEAU.ps1 de la même version.", "Fichiers de versions différentes", [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Error) | Out-Null
     Exit 1
 }
-# Affichage : date puis version (« 29/11/2026 · v1.4.1 »)
+# Affichage : date puis version (« 29/11/2026 · v1.5.0 »)
 $versionText = "v$appVersion"
 try { $versionText = ([datetime]::ParseExact($script:NisReleaseDate, 'yyyy-MM-dd', $null)).ToString('dd/MM/yyyy') + " · " + $versionText } catch { }
 
@@ -295,7 +295,7 @@ try { $script:LastBootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -
 function Format-KindText {
     param([string]$Kind)
     switch ($Kind) {
-        'Ethernet' { return 'Câble (Ethernet)' }
+        'Ethernet' { return 'Câble' }
         'Wi-Fi' { return 'Wi-Fi' }
         default { return 'Autre' }
     }
@@ -332,7 +332,8 @@ $lvSimple.AccessibleName = "Connexions, de la plus utilisée à la moins utilis�
 $rowHeight = New-Object Windows.Forms.ImageList
 $rowHeight.ImageSize = New-Object Drawing.Size(1, 30)
 $lvSimple.SmallImageList = $rowHeight
-foreach ($c in @(@('', 45), @('Connexion', 235), @('Type', 120), @('Carte réseau', 140), @('Statut', 135))) {
+# Colonnes : 0 = rang, 1 = nom précédé de l'icône du raccordement, 2 = carte réseau, 3 = statut
+foreach ($c in @(@('', 45), @('Connexion et raccordement', 355), @('Carte réseau', 140), @('Statut', 135))) {
     [void]$lvSimple.Columns.Add($c[0], $c[1])
 }
 $tabSimple.Controls.Add($lvSimple)
@@ -343,6 +344,54 @@ $colorSimpleLevel = @{
     warn = [System.Drawing.Color]::FromArgb(255, 229, 153)
     bad  = [System.Drawing.Color]::FromArgb(255, 199, 206)
 }
+
+# Dessin personnalisé de la liste : fond de chaque cellule sans marge blanche, icône du raccordement
+# (police d'icônes de Windows) devant le nom, et ligne sélectionnée encadrée au lieu d'être recouverte de bleu.
+$kindGlyphs = @{ 'Wi-Fi' = [string][char]0xE701; 'Ethernet' = [string][char]0xE839; 'Autre' = [string][char]0xE968 }
+$glyphFamily = 'Segoe Fluent Icons'
+if (-not ((New-Object Drawing.Text.InstalledFontCollection).Families | Where-Object { $_.Name -eq $glyphFamily })) { $glyphFamily = 'Segoe MDL2 Assets' }
+$fontKindGlyph = New-Object Drawing.Font($glyphFamily, 13)
+$simpleTextFlags = [Windows.Forms.TextFormatFlags]'Left, VerticalCenter, SingleLine, EndEllipsis, NoPrefix'
+$simpleGlyphFlags = [Windows.Forms.TextFormatFlags]'HorizontalCenter, VerticalCenter, SingleLine, NoPrefix'
+$lvSimple.OwnerDraw = $true
+# Double tampon (propriété protégée) : évite le scintillement lors des actualisations
+[Windows.Forms.Control].GetProperty('DoubleBuffered', [Reflection.BindingFlags]'Instance, NonPublic').SetValue($lvSimple, $true, $null)
+$lvSimple.Add_DrawColumnHeader({ param($src, $e) $e.DrawDefault = $true })
+$lvSimple.Add_DrawItem({ param($src, $e) })
+$lvSimple.Add_DrawSubItem({
+    param($src, $e)
+    $g = $e.Graphics
+    $col = $e.ColumnIndex
+    $b = $e.Bounds
+    # Bornes de la 1re colonne : certaines versions de WinForms donnent la ligne entière
+    if ($col -eq 0) { $b = New-Object Drawing.Rectangle($b.X, $b.Y, $lvSimple.Columns[0].Width, $b.Height) }
+    $brush = New-Object Drawing.SolidBrush($e.SubItem.BackColor)
+    $g.FillRectangle($brush, $b)
+    $brush.Dispose()
+    $textRect = New-Object Drawing.Rectangle(($b.X + 6), $b.Y, [Math]::Max(0, $b.Width - 8), $b.Height)
+    if ($col -eq 1) {
+        $kind = 'Autre'
+        if ($e.Item.Tag -and $kindGlyphs.ContainsKey([string]$e.Item.Tag.Kind)) { $kind = [string]$e.Item.Tag.Kind }
+        $glyphRect = New-Object Drawing.Rectangle(($b.X + 4), $b.Y, 26, $b.Height)
+        [Windows.Forms.TextRenderer]::DrawText($g, $kindGlyphs[$kind], $fontKindGlyph, $glyphRect, [System.Drawing.Color]::Black, $simpleGlyphFlags)
+        $textRect = New-Object Drawing.Rectangle(($b.X + 36), $b.Y, [Math]::Max(0, $b.Width - 38), $b.Height)
+    }
+    [Windows.Forms.TextRenderer]::DrawText($g, $e.SubItem.Text, $e.SubItem.Font, $textRect, $e.SubItem.ForeColor, $simpleTextFlags)
+    if ($e.Item.Selected) {
+        $pen = New-Object Drawing.Pen([System.Drawing.SystemColors]::Highlight, 2)
+        $g.DrawLine($pen, $b.Left, ($b.Top + 1), $b.Right, ($b.Top + 1))
+        $g.DrawLine($pen, $b.Left, ($b.Bottom - 1), $b.Right, ($b.Bottom - 1))
+        if ($col -eq 0) { $g.DrawLine($pen, ($b.Left + 1), $b.Top, ($b.Left + 1), $b.Bottom) }
+        if ($col -eq $lvSimple.Columns.Count - 1) { $g.DrawLine($pen, ($b.Right - 1), $b.Top, ($b.Right - 1), $b.Bottom) }
+        $pen.Dispose()
+    }
+})
+# Contournement connu : avec OwnerDraw + FullRowSelect, le survol ne redessine que la 1re colonne
+$lvSimple.Add_MouseMove({
+    param($src, $e)
+    $hit = $lvSimple.GetItemAt($e.X, $e.Y)
+    if ($hit) { $lvSimple.Invalidate($hit.Bounds) }
+})
 
 function Format-StatusTip {
     param($Info)
@@ -382,8 +431,8 @@ function Set-SimpleRowColor {
     $c = $Item.Tag
     foreach ($sub in $Item.SubItems) { $sub.BackColor = $c.Row }
     # Cellule « Statut » sans valeur (carte non connectée) : couleur de la ligne
-    $Item.SubItems[3].BackColor = $c.Adapter
-    if ($Item.SubItems[4].Text -ne '—') { $Item.SubItems[4].BackColor = $c.Access }
+    $Item.SubItems[2].BackColor = $c.Adapter
+    if ($Item.SubItems[3].Text -ne '—') { $Item.SubItems[3].BackColor = $c.Access }
 }
 
 function Show-SimpleList {
@@ -392,9 +441,8 @@ function Show-SimpleList {
     $lvSimple.Items.Clear()
     for ($i = 0; $i -lt $script:SimpleEntries.Count; $i++) {
         $e = $script:SimpleEntries[$i]
-        $item = New-Object Windows.Forms.ListViewItem("  $($i + 1)")
+        $item = New-Object Windows.Forms.ListViewItem("$($i + 1)")
         [void]$item.SubItems.Add([string]$e.Alias)
-        [void]$item.SubItems.Add((Format-KindText $e.Kind))
         # Deux colonnes de statut (carte réseau, accès) en majuscules et en gras, texte toujours noir.
         # Chaque cellule de statut a sa couleur ; le reste de la ligne prend la couleur globale.
         $info = Get-NisStatusInfo -Entry $e
@@ -404,8 +452,8 @@ function Show-SimpleList {
         foreach ($sub in $item.SubItems) { $sub.ForeColor = [System.Drawing.Color]::Black }
         $adapterSub.Font = $fontSimpleStatusAlert
         $accessSub.Font = $fontSimpleStatusAlert
-        $item.ToolTipText = Format-StatusTip $info
-        $item.Tag = @{ Row = (Get-SimpleLevelColor $info.Level); Adapter = (Get-SimpleLevelColor $info.Adapter.Level); Access = (Get-SimpleLevelColor $info.Access.Level) }
+        $item.ToolTipText = "Raccordement : $(Format-KindText $e.Kind)`n" + (Format-StatusTip $info)
+        $item.Tag = @{ Kind = [string]$e.Kind; Row = (Get-SimpleLevelColor $info.Level); Adapter = (Get-SimpleLevelColor $info.Adapter.Level); Access = (Get-SimpleLevelColor $info.Access.Level) }
         Set-SimpleRowColor $item
         [void]$lvSimple.Items.Add($item)
     }
