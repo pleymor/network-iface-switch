@@ -736,6 +736,139 @@ function Format-NisResultReport {
 }
 
 # ---------------------------------------------------------------------------
+# Connexions simultanées (stratégie Windows Connection Manager « fMinimizeConnections »)
+#
+# Par défaut (valeur absente ou 1), Windows limite les connexions simultanées : quand un câble
+# Ethernet est branché, il met le Wi-Fi en « déconnexion douce » (il reste affiché connecté mais
+# ne reçoit plus le trafic), QUELLES QUE SOIENT LES MÉTRIQUES. Avec la valeur 0, les connexions
+# restent toutes actives et les métriques décident. Prise en compte après redémarrage.
+#   0 = connexions simultanées autorisées
+#   1 = limiter les connexions simultanées (défaut de Windows)
+#   2 = rester connecté au réseau cellulaire
+#   3 = empêcher le Wi-Fi quand un câble Ethernet est branché
+# ---------------------------------------------------------------------------
+
+$script:NisWcmPolicyPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy'
+$script:NisWcmPolicyName = 'fMinimizeConnections'
+
+function Get-NisMinimizeConnections {
+    <#
+      Lit la stratégie fMinimizeConnections.
+      Value : valeur lue ($null si absente = comportement par défaut de Windows, équivalent à 1).
+      AllowsSimultaneous : $true seulement si la valeur est 0 (les métriques décident vraiment).
+    #>
+    [CmdletBinding()]
+    param([string]$Path = $script:NisWcmPolicyPath)
+    $value = $null
+    $item = Get-ItemProperty -Path $Path -Name $script:NisWcmPolicyName -ErrorAction SilentlyContinue
+    if ($item -and $null -ne $item.PSObject.Properties[$script:NisWcmPolicyName]) {
+        $value = [int]$item.$($script:NisWcmPolicyName)
+    }
+    [pscustomobject]@{
+        Value              = $value
+        Configured         = ($null -ne $value)
+        AllowsSimultaneous = ($value -eq 0)
+    }
+}
+
+function Format-NisMinimizeConnections {
+    <# Description en clair de la stratégie (objet renvoyé par Get-NisMinimizeConnections). #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)] $Policy)
+    $v = $Policy.Value
+    if ($null -eq $v) { return "limitées (réglage par défaut de Windows) : le câble passe avant le Wi-Fi" }
+    if ($v -eq 0) { return "autorisées : l'ordre choisi est respecté" }
+    if ($v -eq 1) { return "limitées (fMinimizeConnections = 1) : le câble passe avant le Wi-Fi" }
+    if ($v -eq 3) { return "Wi-Fi bloqué quand un câble est branché (fMinimizeConnections = 3)" }
+    return "limitées (fMinimizeConnections = $v)"
+}
+
+function Set-NisMinimizeConnections {
+    <#
+      -Allow   : écrit fMinimizeConnections = 0 (connexions simultanées autorisées).
+      -Default : supprime la valeur (retour au comportement par défaut de Windows).
+      Nécessite les droits administrateur ; pris en compte après redémarrage.
+    #>
+    [CmdletBinding(SupportsShouldProcess = $true, DefaultParameterSetName = 'Allow')]
+    param(
+        [Parameter(ParameterSetName = 'Allow')][switch]$Allow,
+        [Parameter(ParameterSetName = 'Default', Mandatory = $true)][switch]$Default,
+        [string]$Path = $script:NisWcmPolicyPath
+    )
+    if ($PSCmdlet.ParameterSetName -eq 'Default') {
+        if ($PSCmdlet.ShouldProcess("$Path\$script:NisWcmPolicyName", 'Supprimer (comportement par défaut de Windows)')) {
+            Remove-ItemProperty -Path $Path -Name $script:NisWcmPolicyName -ErrorAction SilentlyContinue
+        }
+        return
+    }
+    if ($PSCmdlet.ShouldProcess("$Path\$script:NisWcmPolicyName", 'Écrire 0 (connexions simultanées autorisées)')) {
+        if (-not (Test-Path -Path $Path)) { New-Item -Path $Path -Force -ErrorAction Stop | Out-Null }
+        Set-ItemProperty -Path $Path -Name $script:NisWcmPolicyName -Value 0 -Type DWord -ErrorAction Stop
+    }
+}
+
+function Get-NisWcmMarkerPath {
+    <# Fichier témoin écrit lors d'un changement de la stratégie : sa date permet de savoir si un redémarrage est attendu. #>
+    [CmdletBinding()]
+    param()
+    Join-Path (Split-Path -Parent (Get-NisOrderFilePath)) 'connexions-simultanees.changed'
+}
+
+function Save-NisWcmChangeMarker {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$Path = (Get-NisWcmMarkerPath))
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Noter le changement de stratégie')) { return }
+    $dir = Split-Path -Parent $Path
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    [IO.File]::WriteAllText($Path, (Get-Date).ToString('s'))
+}
+
+function Test-NisWcmRebootPending {
+    <#
+      $true si la stratégie a été modifiée depuis le dernier démarrage de Windows (elle n'est pas encore active).
+      Attention : un « Arrêter » avec le démarrage rapide n'est pas un vrai redémarrage, il faut « Redémarrer ».
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][datetime]$LastBootTime,
+        [string]$Path = (Get-NisWcmMarkerPath)
+    )
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    $changed = (Get-Item -LiteralPath $Path).LastWriteTimeUtc
+    return ($changed -gt $LastBootTime.ToUniversalTime())
+}
+
+function Get-NisWiredPreferenceConflict {
+    <#
+      Indique si Windows risque d'ignorer l'ordre choisi : une connexion Wi-Fi est classée
+      avant une connexion Ethernet alors que les connexions simultanées ne sont pas autorisées.
+      Renvoie $null s'il n'y a pas de conflit, sinon { WiFi; Ethernet; WiredConnected }.
+      WiredConnected : le câble est branché et connecté en ce moment (le conflit est alors actif).
+    #>
+    [CmdletBinding()]
+    param(
+        [AllowEmptyCollection()][object[]]$Entries = @(),
+        [Parameter(Mandatory = $true)] $Policy
+    )
+    if ($Policy.AllowsSimultaneous) { return $null }
+    $list = @($Entries | Where-Object { $null -ne $_ })
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        if ($list[$i].Kind -ne 'Wi-Fi') { continue }
+        $wired = @($list | Select-Object -Skip ($i + 1) | Where-Object { $_.Kind -eq 'Ethernet' })
+        if ($wired.Count -eq 0) { return $null }
+        $connected = @($wired | Where-Object { $_.Present -and $_.State -and $_.State.IsUp } | Select-Object -First 1)
+        $eth = $wired[0]
+        if ($connected.Count -gt 0) { $eth = $connected[0] }
+        return [pscustomobject]@{
+            WiFi           = $list[$i]
+            Ethernet       = $eth
+            WiredConnected = ($connected.Count -gt 0)
+        }
+    }
+    return $null
+}
+
+# ---------------------------------------------------------------------------
 # Persistance de l'ordre choisi (%APPDATA%\network-iface-switch\order.json)
 # ---------------------------------------------------------------------------
 

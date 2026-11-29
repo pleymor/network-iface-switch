@@ -39,7 +39,7 @@ Gardez ces fichiers dans le **meme dossier** :
 
 La vue Simple ne montre aucun reglage technique : juste vos connexions, dans l'ordre ou Windows doit les utiliser.
 
-1. Lancer l'application : la liste affiche vos connexions (nom, type Wi-Fi / Cable (Ethernet) / Autre, etat : Connectee, Non connectee, Non branchee).
+1. Lancer l'application : la liste affiche vos connexions (nom, type Wi-Fi / Cable (Ethernet) / Autre, etat : Connectee, **Non connectee** (en rouge gras), Non branchee).
 2. Mettre en haut la connexion a utiliser en priorite :
    - glisser-deposer une ligne sur une autre,
    - ou boutons **Monter** / **Descendre** (raccourcis Alt+M / Alt+D),
@@ -51,6 +51,17 @@ La vue Simple ne montre aucun reglage technique : juste vos connexions, dans l'o
 - L'ordre est memorise et reaffiche au prochain lancement.
 - **Revenir au choix automatique de Windows** annule tout : Windows choisit de nouveau lui-meme, et l'ordre est oublie.
 - En cas de probleme, tout est remis comme avant ; les details techniques sont dans l'onglet **Avance** (journal).
+
+### Cable et Wi-Fi branches en meme temps
+
+Par defaut, Windows **limite les connexions simultanees** : des qu'un cable Ethernet relie a Internet est branche, il met le Wi-Fi en veille (il reste affiche *Connecte* mais ne recoit plus le trafic), **quelles que soient les metriques**. Sans correction, un Wi-Fi place avant le cable n'est donc utilise que lorsque le cable est debranche.
+
+- Quand une connexion Wi-Fi est classee avant une connexion cable, la vue Simple affiche un bandeau jaune et propose **Autoriser les connexions simultanees**.
+- Ce bouton ecrit la strategie Windows `fMinimizeConnections = 0` (cle `HKLM\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\GroupPolicy`), apres confirmation.
+- **Un redemarrage est necessaire** (menu Demarrer > *Redemarrer* : *Arreter* avec le demarrage rapide ne suffit pas). Tant qu'il n'a pas eu lieu, le bandeau le rappelle, meme apres avoir ferme et rouvert l'application.
+- L'onglet **Avance** affiche l'etat du reglage et permet de **retablir le defaut Windows** (la valeur est supprimee).
+- Sur un PC d'entreprise, une strategie de groupe du domaine peut reimposer une autre valeur.
+- Equivalent manuel : `gpedit.msc` > Configuration ordinateur > Modeles d'administration > Reseau > Windows Connection Manager > *Reduire le nombre de connexions simultanees a Internet ou a un domaine Windows* > Active, option *0 = Autoriser les connexions simultanees*.
 
 ### Comment ca marche (details techniques)
 
