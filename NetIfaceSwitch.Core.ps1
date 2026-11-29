@@ -11,6 +11,11 @@
 #   Desired : réglages voulus pour une interface ($null sur un champ = ne pas y toucher)
 #   Action  : une modification élémentaire (avec sa valeur d'origine pour pouvoir l'annuler)
 
+# Version (versionnage sémantique MAJEUR.MINEUR.CORRECTIF, voir CHANGELOG.md).
+# A modifier en même temps que $appVersion dans CHOIX_RESEAU.ps1.
+$script:NisVersion = '1.3.0'
+$script:NisReleaseDate = '2026-11-29'
+
 $script:NisMinInterfaceMetric = 1
 $script:NisMaxMetric = 9999
 $script:NisDefaultRoutePrefix = '0.0.0.0/0'

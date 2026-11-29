@@ -23,6 +23,19 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 }
 . $corePath
 
+# Version de l'application (versionnage sémantique, voir CHANGELOG.md) : doit être celle de NetIfaceSwitch.Core.ps1.
+# Copier un fichier sans l'autre casserait des fonctions en silence : on refuse de démarrer.
+$appVersion = '1.3.0'
+$coreVersion = $script:NisVersion
+if ($coreVersion -ne $appVersion) {
+    $found = $coreVersion
+    if (-not $found) { $found = 'antérieure à 1.3.0' }
+    [Windows.Forms.MessageBox]::Show("Les fichiers ne sont pas de la même version :`n`n- CHOIX_RESEAU.ps1 : $appVersion`n- NetIfaceSwitch.Core.ps1 : $found`n  ($corePath)`n`nCopiez ensemble CHOIX_RESEAU.ps1, NetIfaceSwitch.Core.ps1 et RESET_RESEAU.ps1 de la même version.", "Fichiers de versions différentes", [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Error) | Out-Null
+    Exit 1
+}
+$versionText = "v$appVersion"
+try { $versionText += " · " + ([datetime]::ParseExact($script:NisReleaseDate, 'yyyy-MM-dd', $null)).ToString('dd/MM/yyyy') } catch { }
+
 $fontBold = New-Object Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
 $fontInfo = New-Object Drawing.Font("Segoe UI", 7, [System.Drawing.FontStyle]::Bold)
 
@@ -246,6 +259,18 @@ $tabs = New-Object Windows.Forms.TabControl
 $tabs.Location = New-Object Drawing.Point(10, 8)
 $tabs.Size = New-Object Drawing.Size(980, 500)
 $form.Controls.Add($tabs)
+
+# Version, discrète, en haut à droite au niveau des onglets
+$lblVersion = New-Object Windows.Forms.Label
+$lblVersion.Text = $versionText
+$lblVersion.Location = New-Object Drawing.Point(770, 10)
+$lblVersion.Size = New-Object Drawing.Size(215, 18)
+$lblVersion.TextAlign = [System.Drawing.ContentAlignment]::MiddleRight
+$lblVersion.ForeColor = [System.Drawing.Color]::Gray
+$lblVersion.Font = New-Object Drawing.Font("Segoe UI", 8)
+$lblVersion.AccessibleName = "Version de l'application"
+$form.Controls.Add($lblVersion)
+$lblVersion.BringToFront()
 
 $tabSimple = New-Object Windows.Forms.TabPage
 $tabSimple.Text = "Simple"

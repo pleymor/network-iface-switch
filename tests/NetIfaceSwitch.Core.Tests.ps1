@@ -607,3 +607,16 @@ Describe 'Get-NisNetworkFingerprint' {
         Get-NisNetworkFingerprint -Interfaces @($wifi, (New-TestNic 'lo' 'Up' @('127.0.0.1') -Type 'Loopback')) | Should -Be (Get-NisNetworkFingerprint -Interfaces @($wifi))
     }
 }
+
+Describe 'Version' {
+    It 'suit le versionnage sémantique' { $script:NisVersion | Should -Match '^\d+\.\d+\.\d+$' }
+    It 'a une date de version valide (aaaa-mm-jj)' { { [datetime]::ParseExact($script:NisReleaseDate, 'yyyy-MM-dd', $null) } | Should -Not -Throw }
+    It 'est la même dans CHOIX_RESEAU.ps1' {
+        $gui = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'CHOIX_RESEAU.ps1') -Raw -Encoding UTF8
+        $gui | Should -Match ([regex]::Escape("`$appVersion = '$script:NisVersion'"))
+    }
+    It 'figure dans CHANGELOG.md' {
+        $log = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'CHANGELOG.md') -Raw -Encoding UTF8
+        $log | Should -Match ([regex]::Escape("## $script:NisVersion - $script:NisReleaseDate"))
+    }
+}
