@@ -39,7 +39,16 @@ Gardez ces fichiers dans le **meme dossier**, et copiez-les **toujours ensemble*
 
 La vue Simple ne montre aucun reglage technique : juste vos connexions, dans l'ordre ou Windows doit les utiliser.
 
-1. Lancer l'application : la liste affiche vos connexions (nom, type Wi-Fi / Cable (Ethernet) / Autre, etat : Connectee, **Non connectee** (en rouge gras), Non branchee).
+1. Lancer l'application : la liste affiche vos connexions (nom, type Wi-Fi / Cable (Ethernet) / Autre) et deux colonnes d'etat :
+
+   | Carte reseau | Signification | | Statut (si la carte est connectee) | Signification | |
+   |--------------|---------------|-|------------------------------------|---------------|-|
+   | **CONNECTEE** | cable branche ou Wi-Fi associe | vert | **INTERNET** | acces a Internet verifie par Windows | vert |
+   | **DECONNECTEE** | cable debranche ou Wi-Fi non connecte | rouge | **RESEAU LOCAL** | adresse et passerelle, sans acces a Internet | orange |
+   | **DESACTIVEE** | carte desactivee dans Windows | rouge | **SANS RESEAU** | pas d'adresse IP utilisable | orange |
+   | **NON BRANCHEE** | carte absente (dock, adaptateur USB...) | rouge | | | |
+
+   Le reste de la ligne prend la couleur d'ensemble (vert : Internet, orange : connectee sans Internet, rouge : carte non connectee). Une infobulle sur la ligne rappelle la signification. Windows peut mettre quelques secondes a confirmer l'acces a Internet apres une connexion ; l'affichage se met a jour tout seul.
 2. Mettre en haut la connexion a utiliser en priorite :
    - glisser-deposer une ligne sur une autre,
    - ou boutons **Monter** / **Descendre** (raccourcis Alt+M / Alt+D),
@@ -120,7 +129,7 @@ Desactiver l'IPv6 peut aider a forcer la priorite car Windows utilise parfois l'
 ---
 
 ## Version
-La version et sa date sont affichees discretement en haut a droite de la fenetre (ex. *v1.3.0 · 29/11/2026*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
+La version et sa date sont affichees discretement en haut a droite de la fenetre (ex. *v1.4.0 · 29/11/2026*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
 
 ---
 

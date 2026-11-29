@@ -25,7 +25,7 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 
 # Version de l'application (versionnage sémantique, voir CHANGELOG.md) : doit être celle de NetIfaceSwitch.Core.ps1.
 # Copier un fichier sans l'autre casserait des fonctions en silence : on refuse de démarrer.
-$appVersion = '1.3.0'
+$appVersion = '1.4.0'
 $coreVersion = $script:NisVersion
 if ($coreVersion -ne $appVersion) {
     $found = $coreVersion
@@ -168,14 +168,11 @@ function Invoke-UiChange {
 }
 
 function Format-StatusText {
+    <# Libellé du statut sur une seule ligne (carte réseau, puis accès si la carte est connectée), pour la vue Avancé. #>
     param($Entry)
-    if (-not $Entry.Present) { return 'Non branchée' }
-    switch ($Entry.State.Status) {
-        'Up' { return 'Connectée' }
-        'Disconnected' { return 'Non connectée' }
-        'Disabled' { return 'Désactivée' }
-        default { return [string]$Entry.State.Status }
-    }
+    $info = Get-NisStatusInfo -Entry $Entry
+    if ($info.Access.Code -ne 'None') { return "$($info.Adapter.Text) · $($info.Access.Text)" }
+    return $info.Adapter.Text
 }
 
 # Test ping (job en arrière-plan, suivi par un timer pour ne pas figer la fenêtre)
@@ -326,6 +323,7 @@ $lvSimple.MultiSelect = $false
 $lvSimple.HideSelection = $false
 $lvSimple.AllowDrop = $true
 $lvSimple.HeaderStyle = [Windows.Forms.ColumnHeaderStyle]::Nonclickable
+$lvSimple.ShowItemToolTips = $true
 $lvSimple.Font = New-Object Drawing.Font("Segoe UI", 10.5)
 $fontSimpleStatusAlert = New-Object Drawing.Font("Segoe UI", 10.5, [System.Drawing.FontStyle]::Bold)
 $lvSimple.AccessibleName = "Connexions, de la plus utilisée à la moins utilisée"
@@ -333,18 +331,58 @@ $lvSimple.AccessibleName = "Connexions, de la plus utilisée à la moins utilis�
 $rowHeight = New-Object Windows.Forms.ImageList
 $rowHeight.ImageSize = New-Object Drawing.Size(1, 30)
 $lvSimple.SmallImageList = $rowHeight
-foreach ($c in @(@('', 45), @('Connexion', 330), @('Type', 150), @('État', 150))) {
+foreach ($c in @(@('', 45), @('Connexion', 235), @('Type', 120), @('Carte réseau', 140), @('Statut', 135))) {
     [void]$lvSimple.Columns.Add($c[0], $c[1])
 }
 $tabSimple.Controls.Add($lvSimple)
 
-$colorSimpleUp = [System.Drawing.Color]::FromArgb(198, 239, 206)
-$colorSimpleDown = [System.Drawing.Color]::FromArgb(255, 199, 206)
+# Couleurs selon le niveau (Get-NisStatusInfo) : vert = Internet / carte connectée, orange = connectée sans Internet, rouge = carte non connectée
+$colorSimpleLevel = @{
+    ok   = [System.Drawing.Color]::FromArgb(198, 239, 206)
+    warn = [System.Drawing.Color]::FromArgb(255, 229, 153)
+    bad  = [System.Drawing.Color]::FromArgb(255, 199, 206)
+}
+
+function Format-StatusTip {
+    param($Info)
+    $adapter = switch ($Info.Adapter.Code) {
+        'Connected' { "Carte réseau connectée (câble branché ou Wi-Fi associé)." }
+        'Disconnected' { "Carte réseau déconnectée : câble débranché ou Wi-Fi non connecté." }
+        'Disabled' { "Carte réseau désactivée dans Windows." }
+        'NotPresent' { "Carte absente (dock ou adaptateur USB débranché...). Elle garde sa place dans l'ordre." }
+        default { "" }
+    }
+    $access = switch ($Info.Access.Code) {
+        'Internet' { "Accès à Internet vérifié par Windows." }
+        'LocalNetwork' { "Réseau local seulement : Windows ne détecte pas d'accès à Internet." }
+        'NoTraffic' { "Pas d'adresse IP utilisable (pas de réponse du serveur DHCP ?)." }
+        default { "" }
+    }
+    return (@($adapter, $access) | Where-Object { $_ }) -join "`n"
+}
+
+function Get-SimpleLevelColor {
+    param([string]$Level)
+    if ($colorSimpleLevel.ContainsKey($Level)) { return $colorSimpleLevel[$Level] }
+    return $lvSimple.BackColor
+}
 
 function Set-SimpleRowColor {
-    <# Fond d'une ligne entière (les sous-éléments ont leur propre style : UseItemStyleForSubItems = $false). #>
-    param($Item, [System.Drawing.Color]$Color)
-    foreach ($sub in $Item.SubItems) { $sub.BackColor = $Color }
+    <#
+      Fond d'une ligne (les sous-éléments ont leur propre style : UseItemStyleForSubItems = $false).
+      Sans -Color : couleurs de statut mémorisées dans Tag (ligne, cellule carte, cellule accès).
+      Avec -Color : toute la ligne de cette couleur (survol pendant un glisser-déposer).
+    #>
+    param($Item, $Color)
+    if ($null -ne $Color) {
+        foreach ($sub in $Item.SubItems) { $sub.BackColor = $Color }
+        return
+    }
+    $c = $Item.Tag
+    foreach ($sub in $Item.SubItems) { $sub.BackColor = $c.Row }
+    # Cellule « Statut » sans valeur (carte non connectée) : couleur de la ligne
+    $Item.SubItems[3].BackColor = $c.Adapter
+    if ($Item.SubItems[4].Text -ne '—') { $Item.SubItems[4].BackColor = $c.Access }
 }
 
 function Show-SimpleList {
@@ -356,18 +394,18 @@ function Show-SimpleList {
         $item = New-Object Windows.Forms.ListViewItem("  $($i + 1)")
         [void]$item.SubItems.Add([string]$e.Alias)
         [void]$item.SubItems.Add((Format-KindText $e.Kind))
-        $statusText = Format-StatusText $e
-        # Connectée : fond vert ; non connectée : fond rouge ; état en majuscules et en gras ; texte toujours noir
-        $rowColor = $lvSimple.BackColor
-        if ($statusText -eq 'Connectée') { $rowColor = $colorSimpleUp }
-        elseif ($statusText -eq 'Non connectée') { $rowColor = $colorSimpleDown }
-        if ($rowColor -ne $lvSimple.BackColor) { $statusText = $statusText.ToUpper() }
-        $statusSub = $item.SubItems.Add($statusText)
+        # Deux colonnes de statut (carte réseau, accès) en majuscules et en gras, texte toujours noir.
+        # Chaque cellule de statut a sa couleur ; le reste de la ligne prend la couleur globale.
+        $info = Get-NisStatusInfo -Entry $e
+        $adapterSub = $item.SubItems.Add($info.Adapter.Text)
+        $accessSub = $item.SubItems.Add($info.Access.Text)
         $item.UseItemStyleForSubItems = $false
         foreach ($sub in $item.SubItems) { $sub.ForeColor = [System.Drawing.Color]::Black }
-        if ($rowColor -ne $lvSimple.BackColor) { $statusSub.Font = $fontSimpleStatusAlert }
-        $item.Tag = $rowColor
-        Set-SimpleRowColor $item $rowColor
+        $adapterSub.Font = $fontSimpleStatusAlert
+        $accessSub.Font = $fontSimpleStatusAlert
+        $item.ToolTipText = Format-StatusTip $info
+        $item.Tag = @{ Row = (Get-SimpleLevelColor $info.Level); Adapter = (Get-SimpleLevelColor $info.Adapter.Level); Access = (Get-SimpleLevelColor $info.Access.Level) }
+        Set-SimpleRowColor $item
         [void]$lvSimple.Items.Add($item)
     }
     $lvSimple.EndUpdate()
@@ -497,11 +535,10 @@ $script:DragTarget = -1
 function Set-DragTarget {
     param([int]$Index)
     if ($script:DragTarget -ge 0 -and $script:DragTarget -lt $lvSimple.Items.Count) {
-        $old = $lvSimple.Items[$script:DragTarget]
-        Set-SimpleRowColor $old $old.Tag
+        Set-SimpleRowColor $lvSimple.Items[$script:DragTarget]
     }
     $script:DragTarget = $Index
-    if ($Index -ge 0 -and $Index -lt $lvSimple.Items.Count) { Set-SimpleRowColor $lvSimple.Items[$Index] ([System.Drawing.Color]::LightSteelBlue) }
+    if ($Index -ge 0 -and $Index -lt $lvSimple.Items.Count) { Set-SimpleRowColor $lvSimple.Items[$Index] -Color ([System.Drawing.Color]::LightSteelBlue) }
 }
 $lvSimple.Add_ItemDrag({
     param($src, $e)
@@ -805,15 +842,15 @@ function Add-GridColumn {
     [void]$dgv.Columns.Add($col)
 }
 Add-GridColumn -Name 'Id' -Header 'ID' -Width 38 -ReadOnly
-Add-GridColumn -Name 'Interface' -Header 'Interface' -Width 165 -ReadOnly
-Add-GridColumn -Name 'Etat' -Header 'État' -Width 100 -ReadOnly
+Add-GridColumn -Name 'Interface' -Header 'Interface' -Width 150 -ReadOnly
+Add-GridColumn -Name 'Etat' -Header 'État' -Width 140 -ReadOnly
 Add-GridColumn -Name 'Auto' -Header 'Métrique auto' -Width 70 -Check
 Add-GridColumn -Name 'IfMetric' -Header 'Métrique interface (IPv4)' -Width 95
 Add-GridColumn -Name 'RouteMetric' -Header 'Métrique route 0.0.0.0/0' -Width 95
 Add-GridColumn -Name 'Total' -Header 'Total effectif' -Width 75 -ReadOnly
 Add-GridColumn -Name 'IPv6' -Header 'IPv6 activé' -Width 65 -Check
 Add-GridColumn -Name 'IPv6Metric' -Header 'Métrique IPv6 (vide = auto)' -Width 105
-Add-GridColumn -Name 'Modif' -Header 'Modifié' -Width 115 -ReadOnly
+Add-GridColumn -Name 'Modif' -Header 'Modifié' -Width 90 -ReadOnly
 $tabAdv.Controls.Add($dgv)
 
 $script:AdvLoading = $false
@@ -1140,7 +1177,10 @@ function Get-UiFingerprint {
     try { $fp = Get-NisNetworkFingerprint } catch { $fp = '' }
     $wcm = $null
     try { $wcm = (Get-NisMinimizeConnections).Value } catch { $wcm = 'err' }
-    return "$fp#wcm=$wcm"
+    # Accès Internet évalué par Windows (change quelques secondes après la connexion)
+    $conn = ''
+    try { $conn = (@(Get-NetConnectionProfile -ErrorAction Stop | ForEach-Object { "$($_.InterfaceIndex)=$($_.IPv4Connectivity)/$($_.IPv6Connectivity)" }) | Sort-Object) -join ',' } catch { $conn = '' }
+    return "$fp#wcm=$wcm#conn=$conn"
 }
 
 # Après un changement, Windows publie les routes et l'état des connexions quelques secondes plus tard

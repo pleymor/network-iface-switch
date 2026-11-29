@@ -13,7 +13,7 @@
 
 # Version (versionnage sémantique MAJEUR.MINEUR.CORRECTIF, voir CHANGELOG.md).
 # A modifier en même temps que $appVersion dans CHOIX_RESEAU.ps1.
-$script:NisVersion = '1.3.0'
+$script:NisVersion = '1.4.0'
 $script:NisReleaseDate = '2026-11-29'
 
 $script:NisMinInterfaceMetric = 1
@@ -50,6 +50,62 @@ function Get-NisEntryKey {
     return "alias:$Alias"
 }
 
+function ConvertTo-NisConnectivity {
+    <#
+      Accès réseau évalué par Windows (profil de connexion, test NCSI) :
+        'Internet'     : accès à Internet vérifié par Windows (IPv4 ou IPv6) ;
+        'LocalNetwork' : réseau local seulement (adresse et passerelle, sans Internet) ;
+        'NoTraffic'    : pas de réseau utilisable (pas d'adresse IP ou pas de profil).
+      Plusieurs profils pour une même interface : le meilleur l'emporte.
+    #>
+    [CmdletBinding()]
+    param([object[]]$Profiles = @())
+    $values = @()
+    foreach ($p in @($Profiles | Where-Object { $null -ne $_ })) { $values += [string]$p.IPv4Connectivity; $values += [string]$p.IPv6Connectivity }
+    if ($values -contains 'Internet') { return 'Internet' }
+    if ($values -contains 'LocalNetwork' -or $values -contains 'Subnet') { return 'LocalNetwork' }
+    return 'NoTraffic'
+}
+
+function Get-NisStatusInfo {
+    <#
+      Statut affiché d'une connexion (Entry de la vue Simple : Present + State), en deux parties :
+        Adapter : la carte réseau (lien physique)
+                  Code Connected | Disconnected | Disabled | NotPresent | Other
+                  Text CONNECTÉE | DÉCONNECTÉE | DÉSACTIVÉE | NON BRANCHÉE | état Windows
+        Access  : l'accès réseau évalué par Windows, seulement si la carte est connectée
+                  Code Internet | LocalNetwork | NoTraffic | None
+                  Text INTERNET | RÉSEAU LOCAL | SANS RÉSEAU | — (carte non connectée)
+        Level   : niveau global de la ligne
+      Niveaux : 'ok' (vert), 'warn' (orange), 'bad' (rouge), 'none' (sans couleur).
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)] $Entry)
+    $adapter = [pscustomobject]@{ Code = 'Other'; Text = ''; Level = 'none' }
+    $access = [pscustomobject]@{ Code = 'None'; Text = '—'; Level = 'none' }
+    if (-not $Entry.Present -or -not $Entry.State) {
+        $adapter.Code = 'NotPresent'; $adapter.Text = 'NON BRANCHÉE'; $adapter.Level = 'bad'
+    } else {
+        $st = $Entry.State
+        switch ([string]$st.Status) {
+            'Up' { $adapter.Code = 'Connected'; $adapter.Text = 'CONNECTÉE'; $adapter.Level = 'ok' }
+            'Disconnected' { $adapter.Code = 'Disconnected'; $adapter.Text = 'DÉCONNECTÉE'; $adapter.Level = 'bad' }
+            'Disabled' { $adapter.Code = 'Disabled'; $adapter.Text = 'DÉSACTIVÉE'; $adapter.Level = 'bad' }
+            default { $adapter.Text = ([string]$st.Status).ToUpperInvariant() }
+        }
+        if ($adapter.Code -eq 'Connected') {
+            switch ([string]$st.Connectivity) {
+                'Internet' { $access.Code = 'Internet'; $access.Text = 'INTERNET'; $access.Level = 'ok' }
+                'LocalNetwork' { $access.Code = 'LocalNetwork'; $access.Text = 'RÉSEAU LOCAL'; $access.Level = 'warn' }
+                default { $access.Code = 'NoTraffic'; $access.Text = 'SANS RÉSEAU'; $access.Level = 'warn' }
+            }
+        }
+    }
+    $level = $adapter.Level
+    if ($adapter.Code -eq 'Connected') { $level = $access.Level }
+    [pscustomobject]@{ Adapter = $adapter; Access = $access; Level = $level }
+}
+
 function ConvertTo-NisInterfaceState {
     <# Assemble l'état d'une interface à partir des objets renvoyés par les cmdlets NetTCPIP / NetAdapter. #>
     [CmdletBinding()]
@@ -59,7 +115,8 @@ function ConvertTo-NisInterfaceState {
         [object[]]$Routes = @(),
         [object[]]$Addresses = @(),
         $IPv6Interface,
-        $IPv6Binding
+        $IPv6Binding,
+        [object[]]$ConnectionProfiles = @()
     )
     $alias = [string]$IPInterface.InterfaceAlias
     $guid = $null
@@ -123,6 +180,7 @@ function ConvertTo-NisInterfaceState {
         Kind                = (Get-NisInterfaceKind -Alias $alias -Description $description -PhysicalMediaType $media)
         Status              = $status
         IsUp                = ($status -eq 'Up')
+        Connectivity        = (ConvertTo-NisConnectivity -Profiles $ConnectionProfiles)
         IsPhysical          = $isPhysical
         IsLoopback          = $isLoopback
         IsUsable            = $isUsable
@@ -157,6 +215,7 @@ function Get-NisInterfaceStates {
     $routes = @(Get-NetRoute -DestinationPrefix $script:NisDefaultRoutePrefix -AddressFamily IPv4 -ErrorAction SilentlyContinue)
     $addresses = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue)
     $bindings = @(Get-NetAdapterBinding -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue)
+    $profiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue)
 
     foreach ($if in $ipv4) {
         $idx = [int]$if.InterfaceIndex
@@ -166,7 +225,8 @@ function Get-NisInterfaceStates {
             -Routes @($routes | Where-Object { [int]$_.InterfaceIndex -eq $idx }) `
             -Addresses @($addresses | Where-Object { [int]$_.InterfaceIndex -eq $idx }) `
             -IPv6Interface ($ipv6 | Where-Object { [int]$_.InterfaceIndex -eq $idx } | Select-Object -First 1) `
-            -IPv6Binding ($bindings | Where-Object { [string]$_.Name -eq $alias } | Select-Object -First 1)
+            -IPv6Binding ($bindings | Where-Object { [string]$_.Name -eq $alias } | Select-Object -First 1) `
+            -ConnectionProfiles @($profiles | Where-Object { [int]$_.InterfaceIndex -eq $idx })
         if ($state.IsLoopback) { continue }
         if (-not $IncludeVirtual -and -not $state.IsUsable) { continue }
         $state
