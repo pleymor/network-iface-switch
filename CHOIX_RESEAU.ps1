@@ -62,14 +62,23 @@ function Write-UiLog {
     $txtLog.AppendText("[$(Get-Date -Format 'HH:mm:ss')] $Message`r`n")
 }
 
+# Nombre de boîtes de dialogue / glisser-déposer en cours : l'actualisation automatique attend qu'il n'y en ait plus
+$script:ModalDepth = 0
+
 function Show-Msg {
     param([string]$Text, [string]$Title = "Gestionnaire de Priorité Réseau", [string]$Icon = 'Information')
-    [void][Windows.Forms.MessageBox]::Show($form, $Text, $Title, [Windows.Forms.MessageBoxButtons]::OK, [Enum]::Parse([Windows.Forms.MessageBoxIcon], $Icon))
+    $script:ModalDepth++
+    try {
+        [void][Windows.Forms.MessageBox]::Show($form, $Text, $Title, [Windows.Forms.MessageBoxButtons]::OK, [Enum]::Parse([Windows.Forms.MessageBoxIcon], $Icon))
+    } finally { $script:ModalDepth-- }
 }
 
 function Confirm-Msg {
     param([string]$Text, [string]$Title)
-    $r = [Windows.Forms.MessageBox]::Show($form, $Text, $Title, [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question, [Windows.Forms.MessageBoxDefaultButton]::Button2)
+    $script:ModalDepth++
+    try {
+        $r = [Windows.Forms.MessageBox]::Show($form, $Text, $Title, [Windows.Forms.MessageBoxButtons]::YesNo, [Windows.Forms.MessageBoxIcon]::Question, [Windows.Forms.MessageBoxDefaultButton]::Button2)
+    } finally { $script:ModalDepth-- }
     return ($r -eq [Windows.Forms.DialogResult]::Yes)
 }
 
@@ -471,7 +480,8 @@ function Set-DragTarget {
 }
 $lvSimple.Add_ItemDrag({
     param($src, $e)
-    [void]$lvSimple.DoDragDrop($e.Item, [Windows.Forms.DragDropEffects]::Move)
+    $script:ModalDepth++
+    try { [void]$lvSimple.DoDragDrop($e.Item, [Windows.Forms.DragDropEffects]::Move) } finally { $script:ModalDepth-- }
 })
 $lvSimple.Add_DragEnter({ param($src, $e) $e.Effect = [Windows.Forms.DragDropEffects]::Move })
 $lvSimple.Add_DragOver({
@@ -538,15 +548,8 @@ function Update-SimpleButtons {
     $btnForget.Enabled = ($sel -ge 0 -and -not $script:SimpleEntries[$sel].Present)
 }
 
-$btnSimpleRefresh = New-Object Windows.Forms.Button
-$btnSimpleRefresh.Text = "Actualiser la liste"
-$btnSimpleRefresh.Location = New-Object Drawing.Point(735, 218)
-$btnSimpleRefresh.Size = New-Object Drawing.Size(220, 30)
-$btnSimpleRefresh.Add_Click({ Update-SimpleView -KeepOrder; Write-UiLog "Vue Simple actualisée." })
-$tabSimple.Controls.Add($btnSimpleRefresh)
-
 $lblSimpleDirty = New-Object Windows.Forms.Label
-$lblSimpleDirty.Location = New-Object Drawing.Point(735, 262)
+$lblSimpleDirty.Location = New-Object Drawing.Point(735, 226)
 $lblSimpleDirty.Size = New-Object Drawing.Size(220, 60)
 $lblSimpleDirty.ForeColor = [System.Drawing.Color]::DarkOrange
 $lblSimpleDirty.Font = New-Object Drawing.Font("Segoe UI", 9.5, [System.Drawing.FontStyle]::Bold)
@@ -1104,13 +1107,43 @@ $tabs.Add_SelectedIndexChanged({
 if ($Vue -eq 'Avance') { $tabs.SelectedTab = $tabAdv } else { $tabs.SelectedTab = $tabSimple }
 Set-ViewLayout
 
+# Actualisation automatique : une empreinte légère de l'état réseau est relue toutes les 2 secondes ;
+# les vues ne sont relues (plus coûteux) que si elle change : câble branché, Wi-Fi connecté, réglage modifié...
+$script:NetFingerprint = $null
+function Get-UiFingerprint {
+    $fp = ''
+    try { $fp = Get-NisNetworkFingerprint } catch { $fp = '' }
+    $wcm = $null
+    try { $wcm = (Get-NisMinimizeConnections).Value } catch { $wcm = 'err' }
+    return "$fp#wcm=$wcm"
+}
+
+$autoTimer = New-Object Windows.Forms.Timer
+$autoTimer.Interval = 2000
+$autoTimer.Add_Tick({
+    # Pas pendant une boîte de dialogue, un glisser-déposer ou une saisie dans le tableau
+    if ($script:ModalDepth -gt 0 -or $dgv.IsCurrentCellInEditMode) { return }
+    $fp = Get-UiFingerprint
+    if ($fp -eq $script:NetFingerprint) { return }
+    $script:NetFingerprint = $fp
+    $autoTimer.Stop()
+    try {
+        Write-UiLog "Changement réseau détecté : actualisation."
+        Update-SimpleView -KeepOrder
+        $hasPending = @($dgv.Rows | Where-Object { [string]$_.Cells['Modif'].Value -eq 'non appliqué' }).Count -gt 0
+        if ($hasPending) { Update-Diagnostic } else { Update-AdvancedView }
+    } finally { $autoTimer.Start() }
+})
+
 $form.Add_Shown({
     Write-UiLog "Démarrage$(if ($Apercu) { ' en mode aperçu (lecture seule)' })."
+    $script:NetFingerprint = Get-UiFingerprint
     Update-SimpleView
     Update-AdvancedView
     if ($lvSimple.Items.Count -gt 0) { $lvSimple.Items[0].Selected = $true }
     $lvSimple.Focus() | Out-Null
+    $autoTimer.Start()
 })
-$form.Add_FormClosed({ $pingTimer.Stop(); if ($script:PingJob) { Remove-Job -Job $script:PingJob -Force -ErrorAction SilentlyContinue } })
+$form.Add_FormClosed({ $autoTimer.Stop(); $pingTimer.Stop(); if ($script:PingJob) { Remove-Job -Job $script:PingJob -Force -ErrorAction SilentlyContinue } })
 
 [void]$form.ShowDialog()
