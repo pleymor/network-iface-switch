@@ -5,7 +5,10 @@ Versionnage semantique (MAJEUR.MINEUR.CORRECTIF) :
 - **MINEUR** : nouvelle fonctionnalite compatible ;
 - **CORRECTIF** : correction sans nouvelle fonctionnalite.
 
-La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre.
+La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre (date puis version).
+
+## 1.4.1 - 2026-11-29
+- Affichage de la version : la date est placee avant la version (*29/11/2026 · v1.4.1*).
 
 ## 1.4.0 - 2026-11-29
 - Vue Simple : deux colonnes de statut, en majuscules et en gras, avec une infobulle explicative :

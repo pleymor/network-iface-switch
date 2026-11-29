@@ -13,7 +13,7 @@
 
 # Version (versionnage sémantique MAJEUR.MINEUR.CORRECTIF, voir CHANGELOG.md).
 # A modifier en même temps que $appVersion dans CHOIX_RESEAU.ps1.
-$script:NisVersion = '1.4.0'
+$script:NisVersion = '1.4.1'
 $script:NisReleaseDate = '2026-11-29'
 
 $script:NisMinInterfaceMetric = 1
