@@ -1118,21 +1118,45 @@ function Get-UiFingerprint {
     return "$fp#wcm=$wcm"
 }
 
+# Après un changement, Windows publie les routes et l'état des connexions quelques secondes plus tard
+# (adresse DHCP, puis route par défaut...) : les vues sont relues de nouveau à +3 s et +10 s.
+# Filet de sécurité : relecture complète toutes les 30 s.
+$script:FollowUpRefreshes = @()
+$script:LastFullRefresh = Get-Date
+$autoFollowUpSeconds = @(3, 10)
+$autoFullRefreshSeconds = 30
+
+function Invoke-AutoRefresh {
+    $script:LastFullRefresh = Get-Date
+    Update-SimpleView -KeepOrder
+    # Le tableau de la vue Avancé n'est pas reconstruit s'il contient des saisies non appliquées ou en cours
+    $hasPending = @($dgv.Rows | Where-Object { [string]$_.Cells['Modif'].Value -eq 'non appliqué' }).Count -gt 0
+    if ($hasPending -or $dgv.IsCurrentCellInEditMode) { Update-Diagnostic } else { Update-AdvancedView }
+}
+
 $autoTimer = New-Object Windows.Forms.Timer
 $autoTimer.Interval = 2000
 $autoTimer.Add_Tick({
-    # Pas pendant une boîte de dialogue, un glisser-déposer ou une saisie dans le tableau
-    if ($script:ModalDepth -gt 0 -or $dgv.IsCurrentCellInEditMode) { return }
+    # Pas pendant une boîte de dialogue ou un glisser-déposer, ni pendant une saisie dans le tableau affiché
+    if ($script:ModalDepth -gt 0) { return }
+    if ($tabs.SelectedTab -eq $tabAdv -and $dgv.IsCurrentCellInEditMode) { return }
+    $now = Get-Date
     $fp = Get-UiFingerprint
-    if ($fp -eq $script:NetFingerprint) { return }
-    $script:NetFingerprint = $fp
-    $autoTimer.Stop()
-    try {
+    $reason = $null
+    if ($fp -ne $script:NetFingerprint) {
+        $script:NetFingerprint = $fp
+        $script:FollowUpRefreshes = @($autoFollowUpSeconds | ForEach-Object { $now.AddSeconds($_) })
+        $reason = 'change'
         Write-UiLog "Changement réseau détecté : actualisation."
-        Update-SimpleView -KeepOrder
-        $hasPending = @($dgv.Rows | Where-Object { [string]$_.Cells['Modif'].Value -eq 'non appliqué' }).Count -gt 0
-        if ($hasPending) { Update-Diagnostic } else { Update-AdvancedView }
-    } finally { $autoTimer.Start() }
+    } elseif ($script:FollowUpRefreshes.Count -gt 0 -and $script:FollowUpRefreshes[0] -le $now) {
+        $script:FollowUpRefreshes = @($script:FollowUpRefreshes | Select-Object -Skip 1)
+        $reason = 'suivi'
+    } elseif (($now - $script:LastFullRefresh).TotalSeconds -ge $autoFullRefreshSeconds) {
+        $reason = 'periodique'
+    }
+    if (-not $reason) { return }
+    $autoTimer.Stop()
+    try { Invoke-AutoRefresh } finally { $autoTimer.Start() }
 })
 
 $form.Add_Shown({
