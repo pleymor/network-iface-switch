@@ -54,7 +54,7 @@ La vue Simple ne montre aucun reglage technique : juste vos connexions, dans l'o
    - ou boutons **Monter** / **Descendre** (raccourcis Alt+M / Alt+D),
    - ou clavier : selectionner une ligne puis **Ctrl+Haut** / **Ctrl+Bas**.
 3. Cliquer sur **Appliquer cet ordre** et confirmer.
-4. Une phrase indique par quelle connexion passe Internet (ex: *Internet passe par « Wi-Fi », comme prevu par votre ordre*). Le bouton **Verifier la connexion Internet** fait un vrai test.
+4. Une phrase indique par quelle connexion passe Internet (ex: *Internet passe par « Wi-Fi », comme prevu par votre ordre*). Le bouton **Verifier la connexion Internet** fait un vrai test. Une note rappelle que l'icone reseau de la barre des taches, elle, n'est pas fiable pour le savoir.
 
 - Une connexion **non connectee** ou **non branchee** (dock debranche...) garde sa place : elle reprend son rang des qu'elle revient. **Retirer de la liste** supprime une connexion non branchee dont vous ne vous servez plus.
 - L'ordre est memorise et reaffiche au prochain lancement.
@@ -129,7 +129,7 @@ Desactiver l'IPv6 peut aider a forcer la priorite car Windows utilise parfois l'
 ---
 
 ## Version
-La date et la version sont affichees en petit, en noir, en haut a droite de la fenetre (ex. *29/11/2026 · v1.5.2*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
+La date et la version sont affichees en petit, en noir, en haut a droite de la fenetre (ex. *29/11/2026 · v1.5.3*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
 
 ---
 

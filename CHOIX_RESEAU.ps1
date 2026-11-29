@@ -25,7 +25,7 @@ if (-not (Test-Path -LiteralPath $corePath)) {
 
 # Version de l'application (versionnage sémantique, voir CHANGELOG.md) : doit être celle de NetIfaceSwitch.Core.ps1.
 # Copier un fichier sans l'autre casserait des fonctions en silence : on refuse de démarrer.
-$appVersion = '1.5.2'
+$appVersion = '1.5.3'
 $coreVersion = $script:NisVersion
 if ($coreVersion -ne $appVersion) {
     $found = $coreVersion
@@ -33,7 +33,7 @@ if ($coreVersion -ne $appVersion) {
     [Windows.Forms.MessageBox]::Show("Les fichiers ne sont pas de la même version :`n`n- CHOIX_RESEAU.ps1 : $appVersion`n- NetIfaceSwitch.Core.ps1 : $found`n  ($corePath)`n`nCopiez ensemble CHOIX_RESEAU.ps1, NetIfaceSwitch.Core.ps1 et RESET_RESEAU.ps1 de la même version.", "Fichiers de versions différentes", [Windows.Forms.MessageBoxButtons]::OK, [Windows.Forms.MessageBoxIcon]::Error) | Out-Null
     Exit 1
 }
-# Affichage : date puis version (« 29/11/2026 · v1.5.2 »)
+# Affichage : date puis version (« 29/11/2026 · v1.5.3 »)
 $versionText = "v$appVersion"
 try { $versionText = ([datetime]::ParseExact($script:NisReleaseDate, 'yyyy-MM-dd', $null)).ToString('dd/MM/yyyy') + " · " + $versionText } catch { }
 
@@ -666,6 +666,16 @@ $lblSimpleDirty.Size = New-Object Drawing.Size(220, 60)
 $lblSimpleDirty.ForeColor = [System.Drawing.Color]::DarkOrange
 $lblSimpleDirty.Font = New-Object Drawing.Font("Segoe UI", 9.5, [System.Drawing.FontStyle]::Bold)
 $tabSimple.Controls.Add($lblSimpleDirty)
+
+# Note : l'icône réseau de la barre des tâches ne reflète pas le routage réel
+$lblSimpleTrayNote = New-Object Windows.Forms.Label
+$lblSimpleTrayNote.Text = "ⓘ  L'icône réseau de la barre des tâches n'indique pas la connexion utilisée pour Internet. Fiez-vous à la phrase ci-dessous."
+$lblSimpleTrayNote.Location = New-Object Drawing.Point(735, 292)
+$lblSimpleTrayNote.Size = New-Object Drawing.Size(225, 56)
+$lblSimpleTrayNote.Font = New-Object Drawing.Font("Segoe UI", 8.5)
+$lblSimpleTrayNote.ForeColor = [System.Drawing.Color]::Black
+$lblSimpleTrayNote.AccessibleName = "Note sur l'icône réseau de la barre des tâches"
+$tabSimple.Controls.Add($lblSimpleTrayNote)
 
 $lblSimpleStatus = New-Object Windows.Forms.Label
 $lblSimpleStatus.Location = New-Object Drawing.Point(18, 350)
