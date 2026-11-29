@@ -7,6 +7,9 @@ Versionnage semantique (MAJEUR.MINEUR.CORRECTIF) :
 
 La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre (date puis version).
 
+## 1.5.3 - 2026-11-29
+- Vue Simple : note rappelant que l'icone reseau de la barre des taches n'indique pas la connexion utilisee pour Internet.
+
 ## 1.5.2 - 2026-11-29
 - La fenetre ne reste plus toujours au-dessus des autres : elle s'ouvre au premier plan, puis se comporte normalement.
 
