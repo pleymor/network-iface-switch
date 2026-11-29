@@ -1,4 +1,4 @@
-# Gestionnaire de Priorite Reseau (IPv4)
+﻿# Gestionnaire de Priorite Reseau (IPv4)
 
 Utilitaire PowerShell pour choisir l'ordre dans lequel Windows utilise vos interfaces reseau (ex: **Wi-Fi** avant **Ethernet**, puis le dock USB...) en modifiant les metriques d'interface et de route.
 
@@ -18,7 +18,7 @@ L'application a deux vues (onglets) :
 Le script doit etre execute en tant qu'administrateur. Il demandera automatiquement l'elevation si necessaire.
 
 ### 2. Fichiers
-Gardez ces fichiers dans le **meme dossier** :
+Gardez ces fichiers dans le **meme dossier**, et copiez-les **toujours ensemble** (meme version) : sinon l'application refuse de demarrer et indique les deux versions trouvees.
 - `CHOIX_RESEAU.ps1` : l'application (interface graphique)
 - `NetIfaceSwitch.Core.ps1` : la logique (calcul des metriques, application, sauvegarde)
 - `RESET_RESEAU.ps1` : remise a zero sans interface graphique
@@ -116,6 +116,11 @@ Desactiver l'IPv6 peut aider a forcer la priorite car Windows utilise parfois l'
 - **Confirmation** : la liste exacte des modifications est affichee avant d'appliquer. Seules les valeurs qui changent sont modifiees.
 - **Pas de configuration a moitie appliquee** : si une modification echoue, toutes celles deja faites sont annulees (retour aux valeurs d'origine) et un compte rendu par interface est affiche.
 - **Journal** : chaque action (et son resultat) est affichee dans le cadre Journal (onglet Avance).
+
+---
+
+## Version
+La version et sa date sont affichees discretement en haut a droite de la fenetre (ex. *v1.3.0 · 29/11/2026*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
 
 ---
 
