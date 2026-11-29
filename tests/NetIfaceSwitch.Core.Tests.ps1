@@ -472,3 +472,105 @@ Describe 'Persistance de l''ordre' {
         } finally { $env:APPDATA = $old }
     }
 }
+
+Describe 'Connexions simultanées (fMinimizeConnections)' {
+    Context 'lecture' {
+        It 'valeur absente : réglage par défaut, connexions simultanées non autorisées' {
+            Mock Get-ItemProperty { }
+            $p = Get-NisMinimizeConnections
+            $p.Value | Should -BeNullOrEmpty
+            $p.Configured | Should -BeFalse
+            $p.AllowsSimultaneous | Should -BeFalse
+            Format-NisMinimizeConnections -Policy $p | Should -Match 'défaut de Windows'
+        }
+        It 'valeur 0 : connexions simultanées autorisées' {
+            Mock Get-ItemProperty { [pscustomobject]@{ fMinimizeConnections = 0 } }
+            $p = Get-NisMinimizeConnections
+            $p.Value | Should -Be 0
+            $p.AllowsSimultaneous | Should -BeTrue
+            Format-NisMinimizeConnections -Policy $p | Should -Match 'autorisées'
+        }
+        It 'valeur 1 ou 3 : non autorisées' {
+            Mock Get-ItemProperty { [pscustomobject]@{ fMinimizeConnections = 3 } }
+            $p = Get-NisMinimizeConnections
+            $p.AllowsSimultaneous | Should -BeFalse
+            Format-NisMinimizeConnections -Policy $p | Should -Match 'bloqué'
+        }
+    }
+
+    Context 'écriture (registre simulé)' {
+        BeforeEach {
+            Mock Test-Path { $false }
+            Mock New-Item { }
+            Mock Set-ItemProperty { }
+            Mock Remove-ItemProperty { }
+        }
+        It '-Allow crée la clé et écrit 0' {
+            Set-NisMinimizeConnections -Allow
+            Should -Invoke New-Item -Times 1 -Exactly
+            Should -Invoke Set-ItemProperty -Times 1 -Exactly -ParameterFilter { $Name -eq 'fMinimizeConnections' -and $Value -eq 0 -and $Type -eq 'DWord' }
+        }
+        It '-Default supprime la valeur' {
+            Set-NisMinimizeConnections -Default
+            Should -Invoke Remove-ItemProperty -Times 1 -Exactly -ParameterFilter { $Name -eq 'fMinimizeConnections' }
+            Should -Invoke Set-ItemProperty -Times 0 -Exactly
+        }
+        It '-WhatIf ne modifie rien' {
+            Set-NisMinimizeConnections -Allow -WhatIf
+            Should -Invoke Set-ItemProperty -Times 0 -Exactly
+            Should -Invoke New-Item -Times 0 -Exactly
+        }
+    }
+
+    Context 'redémarrage attendu' {
+        BeforeAll { $marker = Join-Path (Join-Path $TestDrive 'wcm') 'connexions-simultanees.changed' }
+        It 'sans témoin : pas de redémarrage attendu' {
+            Test-NisWcmRebootPending -LastBootTime (Get-Date) -Path $marker | Should -BeFalse
+        }
+        It 'changement après le démarrage : redémarrage attendu' {
+            Save-NisWcmChangeMarker -Path $marker
+            Test-NisWcmRebootPending -LastBootTime (Get-Date).AddHours(-1) -Path $marker | Should -BeTrue
+        }
+        It 'démarrage après le changement : réglage actif' {
+            Save-NisWcmChangeMarker -Path $marker
+            Test-NisWcmRebootPending -LastBootTime (Get-Date).AddMinutes(5) -Path $marker | Should -BeFalse
+        }
+    }
+}
+
+Describe 'Get-NisWiredPreferenceConflict' {
+    BeforeAll {
+        function New-TestEntry([string]$Alias, [string]$Kind, [bool]$Present = $true, [bool]$Up = $true) {
+            $state = $null
+            if ($Present) { $state = [pscustomobject]@{ IsUp = $Up } }
+            [pscustomobject]@{ Alias = $Alias; Kind = $Kind; Present = $Present; State = $state }
+        }
+        $limited = [pscustomobject]@{ Value = $null; Configured = $false; AllowsSimultaneous = $false }
+        $allowed = [pscustomobject]@{ Value = 0; Configured = $true; AllowsSimultaneous = $true }
+    }
+    It 'Wi-Fi avant un câble connecté : conflit actif' {
+        $c = Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'Ethernet' 'Ethernet'))
+        $c.WiFi.Alias | Should -Be 'Wi-Fi'
+        $c.Ethernet.Alias | Should -Be 'Ethernet'
+        $c.WiredConnected | Should -BeTrue
+    }
+    It 'Wi-Fi avant un câble débranché : conflit à venir' {
+        $c = Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'Dock' 'Ethernet' -Present $false))
+        $c | Should -Not -BeNullOrEmpty
+        $c.WiredConnected | Should -BeFalse
+    }
+    It 'désigne le câble connecté plutôt qu''un câble absent' {
+        $c = Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'Dock' 'Ethernet' -Present $false), (New-TestEntry 'Ethernet' 'Ethernet'))
+        $c.Ethernet.Alias | Should -Be 'Ethernet'
+        $c.WiredConnected | Should -BeTrue
+    }
+    It 'câble avant le Wi-Fi : pas de conflit' {
+        Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Ethernet' 'Ethernet'), (New-TestEntry 'Wi-Fi' 'Wi-Fi')) | Should -BeNullOrEmpty
+    }
+    It 'connexions simultanées autorisées : pas de conflit' {
+        Get-NisWiredPreferenceConflict -Policy $allowed -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'Ethernet' 'Ethernet')) | Should -BeNullOrEmpty
+    }
+    It 'pas de câble dans la liste : pas de conflit' {
+        Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'VPN' 'Autre')) | Should -BeNullOrEmpty
+    }
+}

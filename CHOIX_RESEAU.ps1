@@ -172,7 +172,11 @@ $pingTimer.Add_Tick({
         $ok = 'échec'
         if ($r.Ping) { $ok = 'OK' }
         Write-UiLog "Test ping 8.8.8.8 : interface $($r.Alias), source $($r.Source), ping $ok"
-        if ($r.Ping) { Show-Msg "Internet fonctionne.`n`nConnexion utilisée : $($r.Alias)" "Vérifier la connexion" }
+        $hint = ''
+        if ($script:WcmConflict -and $script:WcmConflict.WiredConnected -and $r.Alias -eq $script:WcmConflict.Ethernet.Alias) {
+            $hint = "`n`nWindows privilégie le câble et met le Wi-Fi en veille, quel que soit votre ordre. Voir « Autoriser les connexions simultanées » dans la vue Simple."
+        }
+        if ($r.Ping) { Show-Msg "Internet fonctionne.`n`nConnexion utilisée : $($r.Alias)$hint" "Vérifier la connexion" }
         else { Show-Msg "Internet ne répond pas.`n`nConnexion essayée : $($r.Alias)" "Vérifier la connexion" Warning }
     } catch {
         Write-UiLog "Test ping : erreur - $($_.Exception.Message)"
@@ -250,6 +254,11 @@ $tabs.TabPages.Add($tabAdv)
 
 $script:SimpleEntries = @()
 $script:SimpleDirty = $false
+$script:WcmPolicy = $null
+$script:WcmConflict = $null
+$script:WcmRebootPending = $false
+$script:LastBootTime = $null
+try { $script:LastBootTime = (Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch { $script:LastBootTime = $null }
 
 function Format-KindText {
     param([string]$Kind)
@@ -276,7 +285,7 @@ $tabSimple.Controls.Add($lblSimple)
 
 $lvSimple = New-Object Windows.Forms.ListView
 $lvSimple.Location = New-Object Drawing.Point(18, 90)
-$lvSimple.Size = New-Object Drawing.Size(700, 250)
+$lvSimple.Size = New-Object Drawing.Size(700, 200)
 $lvSimple.View = [Windows.Forms.View]::Details
 $lvSimple.FullRowSelect = $true
 $lvSimple.MultiSelect = $false
@@ -284,6 +293,7 @@ $lvSimple.HideSelection = $false
 $lvSimple.AllowDrop = $true
 $lvSimple.HeaderStyle = [Windows.Forms.ColumnHeaderStyle]::Nonclickable
 $lvSimple.Font = New-Object Drawing.Font("Segoe UI", 10.5)
+$fontSimpleStatusAlert = New-Object Drawing.Font("Segoe UI", 10.5, [System.Drawing.FontStyle]::Bold)
 $lvSimple.AccessibleName = "Connexions, de la plus utilisée à la moins utilisée"
 # Lignes plus hautes (astuce WinForms : une image transparente de 30 px de haut)
 $rowHeight = New-Object Windows.Forms.ImageList
@@ -294,6 +304,15 @@ foreach ($c in @(@('', 45), @('Connexion', 330), @('Type', 150), @('État', 150)
 }
 $tabSimple.Controls.Add($lvSimple)
 
+$colorSimpleUp = [System.Drawing.Color]::FromArgb(198, 239, 206)
+$colorSimpleDown = [System.Drawing.Color]::FromArgb(255, 199, 206)
+
+function Set-SimpleRowColor {
+    <# Fond d'une ligne entière (les sous-éléments ont leur propre style : UseItemStyleForSubItems = $false). #>
+    param($Item, [System.Drawing.Color]$Color)
+    foreach ($sub in $Item.SubItems) { $sub.BackColor = $Color }
+}
+
 function Show-SimpleList {
     param([int]$SelectIndex = -1)
     $lvSimple.BeginUpdate()
@@ -303,8 +322,18 @@ function Show-SimpleList {
         $item = New-Object Windows.Forms.ListViewItem("  $($i + 1)")
         [void]$item.SubItems.Add([string]$e.Alias)
         [void]$item.SubItems.Add((Format-KindText $e.Kind))
-        [void]$item.SubItems.Add((Format-StatusText $e))
-        if (-not $e.Present -or -not $e.State.IsUp) { $item.ForeColor = [System.Drawing.Color]::Gray }
+        $statusText = Format-StatusText $e
+        # Connectée : fond vert ; non connectée : fond rouge ; état en majuscules et en gras ; texte toujours noir
+        $rowColor = $lvSimple.BackColor
+        if ($statusText -eq 'Connectée') { $rowColor = $colorSimpleUp }
+        elseif ($statusText -eq 'Non connectée') { $rowColor = $colorSimpleDown }
+        if ($rowColor -ne $lvSimple.BackColor) { $statusText = $statusText.ToUpper() }
+        $statusSub = $item.SubItems.Add($statusText)
+        $item.UseItemStyleForSubItems = $false
+        foreach ($sub in $item.SubItems) { $sub.ForeColor = [System.Drawing.Color]::Black }
+        if ($rowColor -ne $lvSimple.BackColor) { $statusSub.Font = $fontSimpleStatusAlert }
+        $item.Tag = $rowColor
+        Set-SimpleRowColor $item $rowColor
         [void]$lvSimple.Items.Add($item)
     }
     $lvSimple.EndUpdate()
@@ -322,8 +351,32 @@ function Set-SimpleDirty {
     if ($Dirty) { $lblSimpleDirty.Text = "Ordre modifié.`r`nCliquez sur « Appliquer cet ordre » pour l'utiliser." } else { $lblSimpleDirty.Text = "" }
 }
 
+function Update-SimpleBanner {
+    <# Bandeau d'avertissement : Windows privilégie le câble (connexions simultanées non autorisées). #>
+    $conflict = $null
+    if ($script:WcmPolicy) { $conflict = Get-NisWiredPreferenceConflict -Entries $script:SimpleEntries -Policy $script:WcmPolicy }
+    $script:WcmConflict = $conflict
+    if ($script:WcmRebootPending) {
+        $lblSimpleBanner.Text = "Réglage « connexions simultanées » modifié : redémarrez le PC pour qu'il soit pris en compte (menu Démarrer > « Redémarrer », pas « Arrêter »)."
+        $btnSimpleBanner.Visible = $false
+        $pnlSimpleBanner.Visible = $true
+    } elseif ($conflict) {
+        if ($conflict.WiredConnected) {
+            $lblSimpleBanner.Text = "⚠  Câble branché : Windows met « $($conflict.WiFi.Alias) » en veille et utilise « $($conflict.Ethernet.Alias) », quel que soit votre ordre."
+        } else {
+            $lblSimpleBanner.Text = "⚠  Dès qu'un câble sera branché, Windows mettra « $($conflict.WiFi.Alias) » en veille et utilisera le câble, quel que soit votre ordre."
+        }
+        $btnSimpleBanner.Visible = $true
+        $btnSimpleBanner.Enabled = -not $Apercu
+        $pnlSimpleBanner.Visible = $true
+    } else {
+        $pnlSimpleBanner.Visible = $false
+    }
+}
+
 function Update-SimpleStatus {
     <# Une phrase en clair : par quelle connexion passe Internet, et est-ce conforme à la liste ? #>
+    Update-SimpleBanner
     $first = $script:SimpleEntries | Where-Object { $_.Present -and $_.State.IsUp -and $null -ne $_.State.EffectiveMetric } | Select-Object -First 1
     $route = $null
     try { $route = Find-NisEffectiveRoute } catch { $route = $null }
@@ -336,6 +389,12 @@ function Update-SimpleStatus {
     } elseif ($first -and $route.InterfaceIndex -eq $first.State.InterfaceIndex) {
         $lblSimpleStatus.ForeColor = [System.Drawing.Color]::ForestGreen
         $lblSimpleStatus.Text = "✔  Internet passe par « $($route.Alias) », comme prévu par votre ordre."
+    } elseif ($first -and $script:WcmRebootPending) {
+        $lblSimpleStatus.ForeColor = [System.Drawing.Color]::DarkOrange
+        $lblSimpleStatus.Text = "⚠  Internet passe par « $($route.Alias) » : redémarrez le PC pour que votre ordre soit respecté."
+    } elseif ($first -and $script:WcmConflict -and $script:WcmConflict.WiredConnected) {
+        $lblSimpleStatus.ForeColor = [System.Drawing.Color]::DarkOrange
+        $lblSimpleStatus.Text = "⚠  Internet passe par « $($route.Alias) » car Windows privilégie le câble : cliquez sur « Autoriser les connexions simultanées »."
     } elseif ($first) {
         $lblSimpleStatus.ForeColor = [System.Drawing.Color]::DarkOrange
         $lblSimpleStatus.Text = "⚠  Internet passe par « $($route.Alias) » alors que « $($first.Alias) » est en tête de votre liste. Cliquez sur « Appliquer cet ordre »."
@@ -345,10 +404,20 @@ function Update-SimpleStatus {
     }
 }
 
+function Update-WcmState {
+    <# Relit la stratégie « connexions simultanées » et si un redémarrage est attendu. #>
+    try { $script:WcmPolicy = Get-NisMinimizeConnections } catch { $script:WcmPolicy = $null }
+    $script:WcmRebootPending = $false
+    if ($script:LastBootTime) {
+        try { $script:WcmRebootPending = Test-NisWcmRebootPending -LastBootTime $script:LastBootTime } catch { $script:WcmRebootPending = $false }
+    }
+}
+
 function Update-SimpleView {
     param([switch]$KeepOrder)
     $all = Get-UiStates -IncludeVirtual
     if ($null -eq $all) { return }
+    Update-WcmState
     if ($KeepOrder) { $saved = $script:SimpleEntries } else { $saved = @(Read-NisOrder) }
     if (-not $KeepOrder -and -not $chkSimpleVirtual.Checked) {
         # Une carte virtuelle classée lors d'un précédent « Appliquer » doit rester dans l'ordre
@@ -393,9 +462,12 @@ $lvSimple.Add_SelectedIndexChanged({ Update-SimpleButtons })
 $script:DragTarget = -1
 function Set-DragTarget {
     param([int]$Index)
-    if ($script:DragTarget -ge 0 -and $script:DragTarget -lt $lvSimple.Items.Count) { $lvSimple.Items[$script:DragTarget].BackColor = $lvSimple.BackColor }
+    if ($script:DragTarget -ge 0 -and $script:DragTarget -lt $lvSimple.Items.Count) {
+        $old = $lvSimple.Items[$script:DragTarget]
+        Set-SimpleRowColor $old $old.Tag
+    }
     $script:DragTarget = $Index
-    if ($Index -ge 0 -and $Index -lt $lvSimple.Items.Count) { $lvSimple.Items[$Index].BackColor = [System.Drawing.Color]::LightSteelBlue }
+    if ($Index -ge 0 -and $Index -lt $lvSimple.Items.Count) { Set-SimpleRowColor $lvSimple.Items[$Index] ([System.Drawing.Color]::LightSteelBlue) }
 }
 $lvSimple.Add_ItemDrag({
     param($src, $e)
@@ -486,6 +558,63 @@ $lblSimpleStatus.Size = New-Object Drawing.Size(940, 36)
 $lblSimpleStatus.Font = New-Object Drawing.Font("Segoe UI", 11)
 $lblSimpleStatus.AccessibleName = "Connexion utilisée pour Internet"
 $tabSimple.Controls.Add($lblSimpleStatus)
+
+function Invoke-UiWcmChange {
+    <#
+      Autorise les connexions simultanées (fMinimizeConnections = 0), ou revient au réglage
+      par défaut de Windows avec -Default. Pris en compte après redémarrage.
+    #>
+    param([switch]$Default)
+    $title = "Connexions simultanées"
+    if ($Default) {
+        $text = "Revenir au réglage par défaut de Windows ?`n`nQuand un câble est branché, Windows mettra de nouveau le Wi-Fi en veille et utilisera le câble, quel que soit l'ordre choisi.`n`nPris en compte après un redémarrage du PC."
+    } else {
+        $text = "Par défaut, Windows met le Wi-Fi en veille dès qu'un câble est branché, quel que soit l'ordre choisi.`n`nAutoriser les connexions simultanées pour que votre ordre soit respecté ?`n`n- Réglage Windows modifié : fMinimizeConnections = 0`n- Pris en compte après un redémarrage du PC (« Redémarrer », pas « Arrêter »)`n- Réversible depuis l'onglet Avancé"
+    }
+    if (-not (Confirm-Msg $text $title)) { Write-UiLog "$title : annulé par l'utilisateur."; return }
+    try {
+        if ($Default) { Set-NisMinimizeConnections -Default } else { Set-NisMinimizeConnections -Allow }
+        Save-NisWcmChangeMarker
+    } catch {
+        Write-UiLog "$title : ÉCHEC - $($_.Exception.Message)"
+        Show-Msg "Le réglage n'a pas pu être modifié :`n$($_.Exception.Message)" "$title - échec" Error
+        return
+    }
+    if ($Default) { Write-UiLog "$title : réglage par défaut de Windows rétabli (fMinimizeConnections supprimé). Redémarrage nécessaire." }
+    else { Write-UiLog "$title : autorisées (fMinimizeConnections = 0). Redémarrage nécessaire." }
+    Update-WcmState
+    Update-SimpleStatus
+    Update-Diagnostic
+    if (Confirm-Msg "Réglage enregistré. Il sera pris en compte au prochain redémarrage.`n`nRedémarrer le PC maintenant ?`n(enregistrez d'abord votre travail dans les autres applications)" $title) {
+        Write-UiLog "$title : redémarrage du PC."
+        Restart-Computer -Force
+    }
+}
+
+# Bandeau : Windows ignore l'ordre quand un câble est branché (voir Update-SimpleBanner)
+$pnlSimpleBanner = New-Object Windows.Forms.Panel
+$pnlSimpleBanner.Location = New-Object Drawing.Point(18, 296)
+$pnlSimpleBanner.Size = New-Object Drawing.Size(700, 50)
+$pnlSimpleBanner.BackColor = [System.Drawing.Color]::LightYellow
+$pnlSimpleBanner.BorderStyle = [Windows.Forms.BorderStyle]::FixedSingle
+$pnlSimpleBanner.Visible = $false
+$tabSimple.Controls.Add($pnlSimpleBanner)
+
+$lblSimpleBanner = New-Object Windows.Forms.Label
+$lblSimpleBanner.Location = New-Object Drawing.Point(6, 3)
+$lblSimpleBanner.Size = New-Object Drawing.Size(450, 42)
+$lblSimpleBanner.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$lblSimpleBanner.AccessibleName = "Avertissement"
+$pnlSimpleBanner.Controls.Add($lblSimpleBanner)
+
+$btnSimpleBanner = New-Object Windows.Forms.Button
+$btnSimpleBanner.Text = "Autoriser les connexions simultanées"
+$btnSimpleBanner.Location = New-Object Drawing.Point(462, 7)
+$btnSimpleBanner.Size = New-Object Drawing.Size(228, 34)
+$btnSimpleBanner.BackColor = [System.Drawing.Color]::Khaki
+$btnSimpleBanner.Add_Click({ Invoke-UiWcmChange })
+$pnlSimpleBanner.Controls.Add($btnSimpleBanner)
+$tipSimple.SetToolTip($btnSimpleBanner, "Modifie le réglage Windows fMinimizeConnections (valeur 0). Redémarrage nécessaire.")
 
 $btnSimpleApply = New-Object Windows.Forms.Button
 $btnSimpleApply.Text = "Appliquer cet ordre"
@@ -868,7 +997,7 @@ $txt.Multiline = $true
 $txt.ReadOnly = $true
 $txt.ScrollBars = "Vertical"
 $txt.Location = New-Object Drawing.Point(12, 308)
-$txt.Size = New-Object Drawing.Size(560, 155)
+$txt.Size = New-Object Drawing.Size(560, 118)
 $txt.BackColor = [System.Drawing.Color]::White
 $txt.Font = New-Object Drawing.Font("Consolas", 8)
 $txt.AccessibleName = "Diagnostic des routes"
@@ -893,6 +1022,36 @@ function Update-Diagnostic {
         [void]$sb.Append("---------------------------`r`nRoute vers Internet : indéterminée`r`n")
     }
     $txt.Text = $sb.ToString()
+    Update-WcmAdvanced
+}
+
+# Connexions simultanées (fMinimizeConnections) : état et bouton dans la vue Avancé
+$lblWcm = New-Object Windows.Forms.Label
+$lblWcm.Location = New-Object Drawing.Point(12, 430)
+$lblWcm.Size = New-Object Drawing.Size(400, 36)
+$lblWcm.TextAlign = [System.Drawing.ContentAlignment]::MiddleLeft
+$tabAdv.Controls.Add($lblWcm)
+
+$btnWcm = New-Object Windows.Forms.Button
+$btnWcm.Location = New-Object Drawing.Point(416, 433)
+$btnWcm.Size = New-Object Drawing.Size(156, 30)
+$btnWcm.Add_Click({ if ($script:WcmPolicy -and $script:WcmPolicy.AllowsSimultaneous) { Invoke-UiWcmChange -Default } else { Invoke-UiWcmChange } })
+$tabAdv.Controls.Add($btnWcm)
+
+function Update-WcmAdvanced {
+    Update-WcmState
+    if (-not $script:WcmPolicy) {
+        $lblWcm.Text = "Connexions simultanées : réglage illisible."
+        $btnWcm.Visible = $false
+        return
+    }
+    $text = "Connexions simultanées : $(Format-NisMinimizeConnections -Policy $script:WcmPolicy)."
+    if ($script:WcmRebootPending) { $text += " Redémarrage nécessaire." }
+    $lblWcm.Text = $text
+    $lblWcm.ForeColor = $(if ($script:WcmPolicy.AllowsSimultaneous) { [System.Drawing.Color]::ForestGreen } else { [System.Drawing.Color]::DarkOrange })
+    if ($script:WcmPolicy.AllowsSimultaneous) { $btnWcm.Text = "Rétablir le défaut Windows" } else { $btnWcm.Text = "Autoriser" }
+    $btnWcm.Visible = $true
+    $btnWcm.Enabled = -not $Apercu
 }
 
 $grpHelp = New-Object Windows.Forms.GroupBox
