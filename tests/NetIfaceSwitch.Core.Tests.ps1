@@ -16,6 +16,7 @@ BeforeAll {
         'Enable-NetAdapterBinding'   = 'param($Name, $ComponentID, $ErrorAction)'
         'Disable-NetAdapterBinding'  = 'param($Name, $ComponentID, $ErrorAction)'
         'Find-NetRoute'              = 'param($RemoteIPAddress, $ErrorAction)'
+        'Get-NetConnectionProfile'   = 'param($InterfaceIndex, $ErrorAction)'
     }
     $script:StubNames = @($stubs.Keys)
     foreach ($name in $stubs.Keys) {
@@ -386,6 +387,14 @@ Describe 'Get-NisInterfaceStates (lecture simulée)' {
             [pscustomobject]@{ Name = 'Wi-Fi'; Enabled = $true }
             [pscustomobject]@{ Name = 'Ethernet'; Enabled = $false }
         }
+        Mock Get-NetConnectionProfile {
+            [pscustomobject]@{ InterfaceIndex = 5; IPv4Connectivity = 'Internet'; IPv6Connectivity = 'NoTraffic' }
+        }
+    }
+    It 'lit l''accès Internet évalué par Windows' {
+        $st = @(Get-NisInterfaceStates)
+        ($st | Where-Object Alias -eq 'Wi-Fi').Connectivity | Should -Be 'Internet'
+        ($st | Where-Object Alias -eq 'Ethernet').Connectivity | Should -Be 'NoTraffic'
     }
     It 'ne garde que les cartes physiques par défaut, sans loopback' {
         (@(Get-NisInterfaceStates)).Alias | Should -Be @('Wi-Fi', 'Ethernet')
@@ -618,5 +627,63 @@ Describe 'Version' {
     It 'figure dans CHANGELOG.md' {
         $log = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'CHANGELOG.md') -Raw -Encoding UTF8
         $log | Should -Match ([regex]::Escape("## $script:NisVersion - $script:NisReleaseDate"))
+    }
+}
+
+Describe 'ConvertTo-NisConnectivity' {
+    It 'Internet en IPv4 ou en IPv6 suffit' {
+        ConvertTo-NisConnectivity -Profiles @([pscustomobject]@{ IPv4Connectivity = 'LocalNetwork'; IPv6Connectivity = 'Internet' }) | Should -Be 'Internet'
+    }
+    It 'réseau local (ou sous-réseau) sans Internet' {
+        ConvertTo-NisConnectivity -Profiles @([pscustomobject]@{ IPv4Connectivity = 'LocalNetwork'; IPv6Connectivity = 'NoTraffic' }) | Should -Be 'LocalNetwork'
+        ConvertTo-NisConnectivity -Profiles @([pscustomobject]@{ IPv4Connectivity = 'Subnet'; IPv6Connectivity = 'NoTraffic' }) | Should -Be 'LocalNetwork'
+    }
+    It 'sans profil : pas de réseau utilisable' { ConvertTo-NisConnectivity -Profiles @() | Should -Be 'NoTraffic' }
+    It 'plusieurs profils : le meilleur l''emporte' {
+        ConvertTo-NisConnectivity -Profiles @(
+            [pscustomobject]@{ IPv4Connectivity = 'NoTraffic'; IPv6Connectivity = 'NoTraffic' }
+            [pscustomobject]@{ IPv4Connectivity = 'Internet'; IPv6Connectivity = 'NoTraffic' }
+        ) | Should -Be 'Internet'
+    }
+}
+
+Describe 'Get-NisStatusInfo' {
+    BeforeAll {
+        function New-StatusEntry([bool]$Present = $true, [string]$Status = 'Up', [string]$Connectivity = 'Internet') {
+            $state = $null
+            if ($Present) { $state = [pscustomobject]@{ Status = $Status; IsUp = ($Status -eq 'Up'); Connectivity = $Connectivity } }
+            [pscustomobject]@{ Present = $Present; State = $state }
+        }
+    }
+    It 'carte CONNECTÉE, statut INTERNET : vert' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry)
+        $i.Adapter.Text | Should -Be 'CONNECTÉE'; $i.Adapter.Level | Should -Be 'ok'
+        $i.Access.Text | Should -Be 'INTERNET'; $i.Access.Level | Should -Be 'ok'
+        $i.Level | Should -Be 'ok'
+    }
+    It 'statut RÉSEAU LOCAL : orange' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry -Connectivity 'LocalNetwork')
+        $i.Adapter.Text | Should -Be 'CONNECTÉE'
+        $i.Access.Text | Should -Be 'RÉSEAU LOCAL'; $i.Access.Level | Should -Be 'warn'
+        $i.Level | Should -Be 'warn'
+    }
+    It 'statut SANS RÉSEAU : orange' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry -Connectivity 'NoTraffic')
+        $i.Access.Text | Should -Be 'SANS RÉSEAU'; $i.Level | Should -Be 'warn'
+    }
+    It 'carte DÉCONNECTÉE : rouge, pas de statut d''accès' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry -Status 'Disconnected')
+        $i.Adapter.Text | Should -Be 'DÉCONNECTÉE'; $i.Adapter.Level | Should -Be 'bad'
+        $i.Access.Code | Should -Be 'None'; $i.Access.Text | Should -Be '—'
+        $i.Level | Should -Be 'bad'
+    }
+    It 'carte NON BRANCHÉE : rouge' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry -Present $false)
+        $i.Adapter.Text | Should -Be 'NON BRANCHÉE'; $i.Level | Should -Be 'bad'
+        $i.Access.Code | Should -Be 'None'
+    }
+    It 'carte DÉSACTIVÉE : rouge' {
+        $i = Get-NisStatusInfo -Entry (New-StatusEntry -Status 'Disabled')
+        $i.Adapter.Text | Should -Be 'DÉSACTIVÉE'; $i.Level | Should -Be 'bad'
     }
 }

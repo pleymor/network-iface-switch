@@ -7,6 +7,12 @@ Versionnage semantique (MAJEUR.MINEUR.CORRECTIF) :
 
 La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre.
 
+## 1.4.0 - 2026-11-29
+- Vue Simple : deux colonnes de statut, en majuscules et en gras, avec une infobulle explicative :
+  - **Carte reseau** : CONNECTEE (vert), DECONNECTEE, DESACTIVEE ou NON BRANCHEE (rouge) ;
+  - **Statut** (acces evalue par Windows, si la carte est connectee) : INTERNET (vert), RESEAU LOCAL ou SANS RESEAU (orange).
+- L'actualisation automatique se declenche aussi quand l'acces Internet d'une connexion change.
+
 ## 1.3.0 - 2026-11-29
 - Versionnage semantique, version et date affichees dans la fenetre.
 - Verification au demarrage : `CHOIX_RESEAU.ps1` et `NetIfaceSwitch.Core.ps1` doivent etre de la meme version, sinon l'application refuse de demarrer en indiquant les deux versions.
