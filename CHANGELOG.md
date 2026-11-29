@@ -7,6 +7,9 @@ Versionnage semantique (MAJEUR.MINEUR.CORRECTIF) :
 
 La version et la date sont definies dans `NetIfaceSwitch.Core.ps1` (`$NisVersion`, `$NisReleaseDate`) et rappelees dans `CHOIX_RESEAU.ps1` (`$appVersion`) ; les deux doivent etre identiques. Elles sont affichees en haut a droite de la fenetre (date puis version).
 
+## 1.5.2 - 2026-11-29
+- La fenetre ne reste plus toujours au-dessus des autres : elle s'ouvre au premier plan, puis se comporte normalement.
+
 ## 1.5.1 - 2026-11-29
 - Date et version affichees en noir (au lieu de gris).
 
