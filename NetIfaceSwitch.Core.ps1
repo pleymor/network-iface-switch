@@ -193,6 +193,32 @@ function Find-NisEffectiveRoute {
     }
 }
 
+function Get-NisNetworkFingerprint {
+    <#
+      Empreinte rapide de l'état réseau (cartes, état, adresses IP, passerelles), sans les cmdlets
+      NetTCPIP (lentes). Sert à détecter un changement (câble branché, Wi-Fi connecté...) pour
+      n'actualiser l'affichage que lorsque c'est utile.
+      -Interfaces : pour les tests (objets NetworkInterface ou équivalents).
+    #>
+    [CmdletBinding()]
+    param([object[]]$Interfaces)
+    if (-not $PSBoundParameters.ContainsKey('Interfaces')) {
+        $Interfaces = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+    }
+    $parts = foreach ($ni in @($Interfaces | Where-Object { $null -ne $_ })) {
+        if ([string]$ni.NetworkInterfaceType -eq 'Loopback') { continue }
+        $ips = ''
+        $gws = ''
+        try {
+            $p = $ni.GetIPProperties()
+            $ips = (@($p.UnicastAddresses | ForEach-Object { [string]$_.Address }) | Sort-Object) -join ','
+            $gws = (@($p.GatewayAddresses | ForEach-Object { [string]$_.Address }) | Sort-Object) -join ','
+        } catch { $ips = '?' }
+        "$($ni.Id)|$($ni.Name)|$($ni.OperationalStatus)|$ips|$gws"
+    }
+    (@($parts) | Sort-Object) -join ';'
+}
+
 function Get-NisEffectiveOrder {
     <# Interfaces disposant d'une route par défaut, triées par métrique totale (la plus prioritaire d'abord). #>
     [CmdletBinding()]

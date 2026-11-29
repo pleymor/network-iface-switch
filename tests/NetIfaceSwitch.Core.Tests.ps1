@@ -574,3 +574,36 @@ Describe 'Get-NisWiredPreferenceConflict' {
         Get-NisWiredPreferenceConflict -Policy $limited -Entries @((New-TestEntry 'Wi-Fi' 'Wi-Fi'), (New-TestEntry 'VPN' 'Autre')) | Should -BeNullOrEmpty
     }
 }
+
+Describe 'Get-NisNetworkFingerprint' {
+    BeforeAll {
+        function New-TestNic([string]$Id, [string]$Status = 'Up', [string[]]$Ips = @(), [string[]]$Gateways = @(), [string]$Type = 'Ethernet') {
+            $props = [pscustomobject]@{
+                UnicastAddresses = @($Ips | ForEach-Object { [pscustomobject]@{ Address = $_ } })
+                GatewayAddresses = @($Gateways | ForEach-Object { [pscustomobject]@{ Address = $_ } })
+            }
+            $nic = [pscustomobject]@{ Id = $Id; Name = $Id; OperationalStatus = $Status; NetworkInterfaceType = $Type; Props = $props }
+            $nic | Add-Member -MemberType ScriptMethod -Name GetIPProperties -Value { $this.Props }
+            $nic
+        }
+    }
+    It 'est stable pour un même état, quel que soit l''ordre des cartes' {
+        $a = New-TestNic 'wifi' 'Up' @('192.168.1.31') @('192.168.1.1')
+        $b = New-TestNic 'eth' 'Down'
+        Get-NisNetworkFingerprint -Interfaces @($a, $b) | Should -Be (Get-NisNetworkFingerprint -Interfaces @($b, $a))
+    }
+    It 'change quand un câble est branché (état et passerelle)' {
+        $wifi = New-TestNic 'wifi' 'Up' @('192.168.1.31') @('192.168.1.1')
+        $before = Get-NisNetworkFingerprint -Interfaces @($wifi, (New-TestNic 'eth' 'Down'))
+        $after = Get-NisNetworkFingerprint -Interfaces @($wifi, (New-TestNic 'eth' 'Up' @('192.168.1.190') @('192.168.1.254')))
+        $after | Should -Not -Be $before
+    }
+    It 'change quand une carte apparaît (dock USB)' {
+        $wifi = New-TestNic 'wifi' 'Up'
+        Get-NisNetworkFingerprint -Interfaces @($wifi) | Should -Not -Be (Get-NisNetworkFingerprint -Interfaces @($wifi, (New-TestNic 'dock' 'Up')))
+    }
+    It 'ignore la boucle locale' {
+        $wifi = New-TestNic 'wifi' 'Up'
+        Get-NisNetworkFingerprint -Interfaces @($wifi, (New-TestNic 'lo' 'Up' @('127.0.0.1') -Type 'Loopback')) | Should -Be (Get-NisNetworkFingerprint -Interfaces @($wifi))
+    }
+}
