@@ -129,7 +129,7 @@ Desactiver l'IPv6 peut aider a forcer la priorite car Windows utilise parfois l'
 ---
 
 ## Version
-La version et sa date sont affichees discretement en haut a droite de la fenetre (ex. *v1.4.0 · 29/11/2026*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
+La date et la version sont affichees discretement en haut a droite de la fenetre (ex. *29/11/2026 · v1.4.1*). Le detail des versions est dans [CHANGELOG.md](CHANGELOG.md) (versionnage semantique).
 
 ---
 
